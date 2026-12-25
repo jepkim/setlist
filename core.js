@@ -84,15 +84,20 @@
   const matches = (haystack, query) => query.toLowerCase().split(/\s+/).filter(Boolean)
     .every((w) => haystack.includes(w));
 
-  function buildSlides(setlist, songs, perPage) {
+  function buildSlides(setlist, songs, perPage, full) {
     const slides = [];
     const items = setlist.items.filter((it) => songs[it.songId] && !songs[it.songId].deleted);
     items.forEach((it, i) => {
       const s = songs[it.songId];
       const base = { item: i, songId: s.id };
       if ((it.ment || '').trim()) slides.push(Object.assign({ type: 'ment', text: it.ment.trim() }, base));
-      slides.push(Object.assign({ type: 'title' }, base));
       const secs = it.sections || s.sections || [];
+      // 곡 전체 보기: 한 곡이 한 화면(스크롤)
+      if (full && secs.length) {
+        slides.push(Object.assign({ type: 'song', sections: secs.map((x) => ({ label: x.label, lines: lines(x.text) })) }, base));
+        return;
+      }
+      slides.push(Object.assign({ type: 'title' }, base));
       secs.forEach((sec, si) => {
         const ls = lines(sec.text);
         const pages = Math.max(1, Math.ceil(ls.length / perPage));

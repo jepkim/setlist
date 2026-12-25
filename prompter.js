@@ -6,9 +6,10 @@
   const PREF = 'setlist.prompter';
 
   function open(setlist, songs, onExit) {
-    const pref = Object.assign({ scale: 1, lead: 2, perPage: 4, auto: true }, JSON.parse(localStorage.getItem(PREF) || '{}'));
+    const pref = Object.assign({ scale: 1, lead: 2, perPage: 4, auto: true, view: 'page' }, JSON.parse(localStorage.getItem(PREF) || '{}'));
     const savePref = () => localStorage.setItem(PREF, JSON.stringify(pref));
-    let { slides, items } = C.buildSlides(setlist, songs, pref.perPage);
+    const build = () => C.buildSlides(setlist, songs, pref.perPage, pref.view === 'full');
+    let { slides, items } = build();
     let pos = 0;
     let boundary = 0;      // 현재 페이지 가사가 끝나는 시각(ms)
     let duration = 0;
@@ -32,6 +33,7 @@
         <button data-p="opts" aria-label="설정">⚙︎</button>
       </div>
       <div class="p-opts" hidden>
+        <label>보기 <select data-o="view"><option value="page">페이지 넘김</option><option value="full">곡 전체(스크롤)</option></select></label>
         <label>글자 크기 <button data-p="smaller">−</button><button data-p="bigger">＋</button></label>
         <label>미리 넘김(박) <select data-o="lead">${[0, 1, 2, 3, 4, 6, 8].map((n) => `<option>${n}</option>`).join('')}</select></label>
         <label>한 화면 줄 수 <select data-o="perPage">${[2, 3, 4, 5, 6, 8].map((n) => `<option>${n}</option>`).join('')}</select></label>
@@ -51,6 +53,7 @@
     const $ = (s) => el.querySelector(s);
     $('[data-o="lead"]').value = pref.lead;
     $('[data-o="perPage"]').value = pref.perPage;
+    $('[data-o="view"]').value = pref.view;
 
     const songOf = (sl) => sl && sl.songId ? songs[sl.songId] : null;
     const bpmOf = (s) => Number(s.arrBpm) || Number(s.origBpm) || 0;
@@ -60,6 +63,8 @@
 
     function fit() {
       const stage = $('.p-stage'), text = $('.p-text');
+      // 곡 전체 보기는 화면에 맞춰 줄이지 않고, 읽기 좋은 크기로 두고 스크롤한다.
+      if (slides[pos].type === 'song') { text.style.fontSize = 26 * pref.scale + 'px'; return; }
       let lo = 14, hi = 110;
       while (lo < hi) {
         const mid = Math.ceil((lo + hi) / 2);
@@ -75,7 +80,7 @@
       if (!sl) return '';
       const s = songOf(sl);
       if (sl.type === 'ment') return '다음 ▸ 멘트';
-      if (sl.type === 'title') return '다음 ▸ ' + s.title;
+      if (sl.type === 'title' || sl.type === 'song') return '다음 ▸ ' + s.title;
       if (sl.type === 'lyric') return '다음 ▸ [' + sl.label + '] ' + (sl.lines[0] || '');
       return '';
     }
@@ -95,6 +100,10 @@
       } else if (sl.type === 'lyric') {
         text.innerHTML = `<small>${esc(sl.label)}${sl.pages > 1 ? ` ${sl.page}/${sl.pages}` : ''}</small>` +
           (sl.lines.length ? sl.lines.map((l) => `<p>${esc(l)}</p>`).join('') : '<p class="dim">♪ 연주</p>');
+      } else if (sl.type === 'song') {
+        text.innerHTML = `<h1>${esc(s.title)}</h1><p class="dim">${esc(s.artist)} · ${esc(s.arrKey || s.origKey)}${bpmOf(s) ? ' · ♩=' + bpmOf(s) : ''}</p>` +
+          sl.sections.map((x) => `<section><small>${esc(x.label)}</small>${x.lines.length
+            ? x.lines.map((l) => `<p>${esc(l)}</p>`).join('') : '<p class="dim">♪ 연주</p>'}</section>`).join('');
       } else text.innerHTML = '<h1>끝</h1><p class="dim">수고하셨습니다</p>';
 
       $('.p-info').textContent = s ? `${sl.item + 1}/${items.length} · ${s.arrKey || s.origKey} · ${bpmOf(s) || '?'}` : '';
@@ -124,7 +133,16 @@
           chips.push(`<button data-p="jump" data-i="${i}" class="${on ? 'on' : ''}">${esc(x.label)}</button>`);
         }
       });
+      if (sl.type === 'song') {
+        sl.sections.forEach((x, i) => chips.push(`<button data-p="scroll" data-i="${i}">${esc(x.label)}</button>`));
+      }
       $('.p-chips').innerHTML = chips.join('');
+      $('.p-chips').scrollLeft = 0;
+      // 전체 보기에서는 페이지 자동 넘김·마이크가 필요 없다.
+      const full = pref.view === 'full';
+      ['auto', 'pause', 'mic'].forEach((n) => { $(`[data-p="${n}"]`).hidden = full; });
+      $('[data-o="perPage"]').parentElement.hidden = full;
+      $('.p-stage').scrollTop = 0;
       const active = $('.p-chips .on');
       if (active) $('.p-chips').scrollLeft = active.offsetLeft - $('.p-chips').clientWidth / 3;
       fit();
@@ -240,7 +258,9 @@
       if (!b) {
         if (e.target.closest('.p-stage')) {
           const x = e.clientX / window.innerWidth;
-          if (x < 0.25) go(pos - 1); else next();
+          if (x < 0.25) go(pos - 1);
+          // 전체 보기에서는 스크롤하다 잘못 넘어가지 않도록 가운데 탭은 무시한다.
+          else if (slides[pos].type !== 'song' || x > 0.75) next();
         }
         return;
       }
@@ -253,6 +273,10 @@
       else if (act === 'opts') { $('.p-opts').hidden = !$('.p-opts').hidden; fit(); }
       else if (act === 'smaller' || act === 'bigger') {
         pref.scale = Math.max(0.5, Math.min(1.8, pref.scale + (act === 'bigger' ? 0.1 : -0.1))); savePref(); fit();
+      } else if (act === 'scroll') {
+        const stage = $('.p-stage');
+        const target = el.querySelectorAll('.p-text section')[Number(b.dataset.i)];
+        stage.scrollTop += target.getBoundingClientRect().top - stage.getBoundingClientRect().top;
       } else if (act === 'jump') go(Number(b.dataset.i));
       else if (act === 'prevSong' || act === 'nextSong') jumpSong(Number(b.dataset.to));
     });
@@ -260,19 +284,29 @@
     el.addEventListener('change', (e) => {
       const o = e.target.dataset.o;
       if (!o) return;
-      pref[o] = Number(e.target.value);
+      pref[o] = o === 'view' ? e.target.value : Number(e.target.value);
       savePref();
       e.target.blur();
-      if (o === 'perPage') {
+      if (o === 'view') setMic(false);
+      if (o === 'perPage' || o === 'view') {
         const sl = slides[pos];
-        ({ slides, items } = C.buildSlides(setlist, songs, pref.perPage));
-        const at = slides.findIndex((x) => x.item === sl.item && x.type === sl.type && x.sec === sl.sec);
+        ({ slides, items } = build());
+        let at = slides.findIndex((x) => x.item === sl.item && x.type === sl.type && x.sec === sl.sec);
+        // 보기 방식이 바뀌면 같은 곡의 첫 화면으로
+        if (at < 0) at = slides.findIndex((x) => x.item === sl.item && x.type !== 'ment');
         go(Math.max(0, at));
       }
     });
 
     /* 블루투스 페달은 보통 화살표/PageUp/PageDown 키를 보낸다. */
     function onKey(e) {
+      const down = ['ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key);
+      const up = ['ArrowUp', 'PageUp'].includes(e.key);
+      if (slides[pos].type === 'song' && (down || up)) {
+        const stage = $('.p-stage');
+        const more = down ? stage.scrollTop + stage.clientHeight < stage.scrollHeight - 4 : stage.scrollTop > 4;
+        if (more) { e.preventDefault(); stage.scrollTop += (down ? 0.7 : -0.7) * stage.clientHeight; return; }
+      }
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); next(); }
       else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); go(pos - 1); }
       else if (e.key === 'Escape') close(true);

@@ -90,3 +90,7 @@ body.playing #app { display:none; }
 .p-nav b { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:14px; }
 .p-now { border:1px solid #6d8cff; border-radius:8px; padding:4px; }
 @media (max-width:520px) { .song .tools { flex-basis:100%; justify-content:flex-end; margin:0; } }
+.p-text.song { margin:0; font-weight:600; }
+.p-text.song section { margin:1.1em 0; }
+.p-text.song p { margin:.15em 0; }
+.p-text.song small { font-size:max(13px,.6em); }
